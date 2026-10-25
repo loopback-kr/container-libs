@@ -116,6 +116,14 @@ func TestGetRootlessStorageOpts2(t *testing.T) {
 	assert.Equal(t, storageOpts.GraphRoot, expectedPath)
 }
 
+func TestGetRootlessStorageOptsTransientStore(t *testing.T) {
+	for _, transient := range []bool{false, true} {
+		storageOpts, err := getRootlessStorageOpts(StoreOptions{TransientStore: transient})
+		assert.NilError(t, err)
+		assert.Equal(t, storageOpts.TransientStore, transient)
+	}
+}
+
 func TestReloadConfigurationFile(t *testing.T) {
 	content := bytes.NewBufferString("")
 	logrus.SetOutput(content)

@@ -305,6 +305,7 @@ func getRootlessStorageOpts(systemOpts StoreOptions) (StoreOptions, error) {
 	}
 
 	opts.PullOptions = systemOpts.PullOptions
+	opts.TransientStore = systemOpts.TransientStore
 	if systemOpts.RootlessStoragePath != "" {
 		opts.GraphRoot, err = expandEnvPath(systemOpts.RootlessStoragePath, rootlessUID)
 		if err != nil {

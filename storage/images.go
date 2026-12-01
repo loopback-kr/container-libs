@@ -154,6 +154,9 @@ type rwImageStore interface {
 	addMappedTopLayer(id, layer string) error
 	removeMappedTopLayer(id, layer string) error
 
+	// recordUse updates the image's last-used marker (best effort).
+	recordUse(id string)
+
 	// Clean up unreferenced per-image data.
 	GarbageCollect() error
 
@@ -399,6 +402,32 @@ func (r *imageStore) Images() ([]Image, error) {
 		images[i] = *copyImage(r.images[i])
 	}
 	return images, nil
+}
+
+// lastUsedFile is a marker in an image's datadir whose mtime is the last time the image
+// was used (to create a container, or as a build result). Storage itself never reads it;
+// it lets tools that prune per-user stores tell which images are still in use.
+const lastUsedFile = ".last-used"
+
+// recordUse updates the image's last-used marker. Failures are only logged.
+// Requires startWriting.
+func (r *imageStore) recordUse(id string) {
+	path := filepath.Join(r.datadir(id), lastUsedFile)
+	now := time.Now()
+	if err := os.Chtimes(path, now, now); err == nil {
+		return
+	}
+	// the datadir only exists once big data was stored, which pulled and built images always have
+	if err := os.MkdirAll(r.datadir(id), 0o755); err != nil {
+		logrus.Debugf("Recording last use of image %s: %v", id, err)
+		return
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o644)
+	if err != nil {
+		logrus.Debugf("Recording last use of image %s: %v", id, err)
+		return
+	}
+	f.Close()
 }
 
 // This looks for datadirs in the store directory that are not referenced

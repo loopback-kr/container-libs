@@ -595,6 +595,11 @@ type Store interface {
 	// shutdowns or regular restarts in transient store mode.
 	GarbageCollect() error
 
+	// RecordImageUse updates the last-used marker of an image in the writable image
+	// store (e.g. after a build that only hit the cache). Images in read-only stores
+	// are left alone.
+	RecordImageUse(id string) error
+
 	// Check returns a report of things that look wrong in the store.
 	Check(options *CheckOptions) (CheckReport, error)
 	// Repair attempts to remediate problems mentioned in the CheckReport,
@@ -1940,6 +1945,9 @@ func (s *store) CreateContainer(id string, names []string, image, layer, metadat
 			return nil, fmt.Errorf("locating image with ID %q: %w", image, ErrImageUnknown)
 		}
 		imageID = cimage.ID
+		if imageHomeStore == s.imageStore {
+			s.imageStore.recordUse(imageID)
+		}
 	}
 
 	if options.AutoUserNs {
@@ -3978,6 +3986,21 @@ func (s *store) Free() {
 
 // Tries to clean up old unreferenced container leftovers. returns the first error
 // but continues as far as it can
+func (s *store) RecordImageUse(id string) error {
+	_, err := writeToImageStore(s, func() (struct{}, error) {
+		image, err := s.imageStore.Get(id)
+		if err != nil {
+			if errors.Is(err, ErrImageUnknown) {
+				return struct{}{}, nil // e.g. in a read-only store
+			}
+			return struct{}{}, err
+		}
+		s.imageStore.recordUse(image.ID)
+		return struct{}{}, nil
+	})
+	return err
+}
+
 func (s *store) GarbageCollect() error {
 	_, firstErr := writeToContainerStore(s, func() (struct{}, error) {
 		return struct{}{}, s.containerStore.GarbageCollect()

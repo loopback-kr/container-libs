@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	digest "github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/assert"
@@ -628,4 +629,43 @@ func TestStoreDelete(t *testing.T) {
 	require.Nil(t, err)
 
 	store.Free()
+}
+
+func TestRecordImageUse(t *testing.T) {
+	reexec.Init()
+
+	store := newTestStore(t, StoreOptions{})
+	marker := filepath.Join(store.GraphRoot(), "vfs-images", "Image", lastUsedFile)
+
+	_, err := store.CreateLayer("Layer", "", nil, "", false, nil)
+	require.NoError(t, err)
+	_, err = store.CreateImage("Image", nil, "Layer", "", nil)
+	require.NoError(t, err)
+	_, err = os.Stat(marker)
+	require.True(t, os.IsNotExist(err), "a new image has no last-used marker")
+
+	// creating a container records the use
+	_, err = store.CreateContainer("Container", nil, "Image", "", "", nil)
+	require.NoError(t, err)
+	st, err := os.Stat(marker)
+	require.NoError(t, err)
+
+	// RecordImageUse refreshes it
+	old := st.ModTime().Add(-48 * time.Hour)
+	require.NoError(t, os.Chtimes(marker, old, old))
+	require.NoError(t, store.RecordImageUse("Image"))
+	st, err = os.Stat(marker)
+	require.NoError(t, err)
+	assert.True(t, st.ModTime().After(old.Add(time.Hour)))
+
+	// the marker is not big data and does not change the image record
+	img, err := store.Image("Image")
+	require.NoError(t, err)
+	assert.NotContains(t, img.BigDataNames, lastUsedFile)
+
+	// unknown images are ignored
+	require.NoError(t, store.RecordImageUse("nonexistent"))
+
+	_, err = store.Shutdown(true)
+	require.NoError(t, err)
 }
